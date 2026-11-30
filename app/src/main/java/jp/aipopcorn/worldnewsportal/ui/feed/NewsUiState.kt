@@ -2,11 +2,22 @@ package jp.aipopcorn.worldnewsportal.ui.feed
 
 import androidx.compose.runtime.Immutable
 
+enum class NewsDisplayMode {
+    ALL,
+    BOOKMARKS,
+}
+
 @Immutable
 data class NewsCategory(
     val id: String?,
     val label: String,
     val count: Int,
+)
+
+@Immutable
+data class UserMessage(
+    val id: Long,
+    val message: String,
 )
 
 @Immutable
@@ -22,6 +33,7 @@ data class NewsArticleUiModel(
     val heroImageUrl: String?,
     val faviconUrl: String?,
     val sourceInitials: String,
+    val isBookmarked: Boolean,
 )
 
 sealed interface NewsUiState {
@@ -30,13 +42,15 @@ sealed interface NewsUiState {
     @Immutable
     data class Success(
         val articles: List<NewsArticleUiModel>,
-        val totalArticleCount: Int,
+        val totalArticleCountInMode: Int,
+        val bookmarkCount: Int,
+        val displayMode: NewsDisplayMode,
         val availableCategories: List<NewsCategory>,
         val selectedCategoryId: String?,
         val searchQuery: String,
         val updatedAtLabel: String,
         val isRefreshing: Boolean = false,
-        val refreshErrorMessage: String? = null,
+        val userMessage: UserMessage? = null,
     ) : NewsUiState
 
     @Immutable

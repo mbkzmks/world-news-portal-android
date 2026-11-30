@@ -2,47 +2,85 @@ package jp.aipopcorn.worldnewsportal.ui.feed
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import jp.aipopcorn.worldnewsportal.data.model.NewsArticle
-import jp.aipopcorn.worldnewsportal.data.model.NewsResponse
+import jp.aipopcorn.worldnewsportal.data.model.CachedArticle
+import jp.aipopcorn.worldnewsportal.data.model.CachedNewsFeed
 import jp.aipopcorn.worldnewsportal.data.repository.NewsRepository
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.net.URI
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 class NewsFeedViewModel(
     private val newsRepository: NewsRepository,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
 
-    private data class LoadState(
-        val feed: NewsResponse? = null,
-        val isInitialLoading: Boolean = true,
-        val isRefreshing: Boolean = false,
-        val errorMessage: String? = null,
-        val refreshErrorMessage: String? = null,
+    internal data class SyncState(
+        val isSyncing: Boolean = true,
+        val isManualRefreshing: Boolean = false,
+        val lastSyncError: String? = null,
+        val userMessage: UserMessage? = null,
     )
 
-    private val loadState = MutableStateFlow(LoadState())
-    private val selectedCategoryId = MutableStateFlow<String?>(null)
-    private val searchQuery = MutableStateFlow("")
+    internal data class FilterState(
+        val displayMode: NewsDisplayMode = NewsDisplayMode.ALL,
+        val selectedCategoryId: String? = null,
+        val searchQuery: String = "",
+    )
+
+    internal data class LocalSnapshot(
+        val isLoaded: Boolean,
+        val feed: CachedNewsFeed,
+        val bookmarkedArticles: List<CachedArticle>,
+    )
+
+    private val syncState = MutableStateFlow(SyncState())
+    private val filterState = MutableStateFlow(FilterState())
+    private val messageIdGenerator = AtomicLong(0L)
+
+    private val localSnapshotFlow: Flow<LocalSnapshot> = combine(
+        newsRepository.observeNewsFeed(),
+        newsRepository.observeBookmarkedArticles(),
+    ) { feed, bookmarks ->
+        LocalSnapshot(
+            isLoaded = true,
+            feed = feed,
+            bookmarkedArticles = bookmarks,
+        )
+    }.onStart {
+        emit(
+            LocalSnapshot(
+                isLoaded = false,
+                feed = CachedNewsFeed(
+                    updatedAt = "",
+                    isSample = false,
+                    articles = emptyList(),
+                ),
+                bookmarkedArticles = emptyList(),
+            ),
+        )
+    }
 
     val uiState: StateFlow<NewsUiState> = combine(
-        loadState,
-        selectedCategoryId,
-        searchQuery,
-    ) { currentLoad, categoryId, query ->
+        localSnapshotFlow,
+        filterState,
+        syncState,
+    ) { localSnapshot, filters, sync ->
         buildUiState(
-            loadState = currentLoad,
-            selectedCategoryId = categoryId,
-            searchQuery = query,
+            localSnapshot = localSnapshot,
+            filters = filters,
+            sync = sync,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -51,72 +89,81 @@ class NewsFeedViewModel(
     )
 
     init {
-        loadNews(isRefresh = false)
+        syncNews(isManualRefresh = false)
+    }
+
+    fun onDisplayModeSelected(mode: NewsDisplayMode) {
+        filterState.update { it.copy(displayMode = mode) }
     }
 
     fun onCategorySelected(categoryId: String?) {
-        selectedCategoryId.value = categoryId
+        filterState.update { it.copy(selectedCategoryId = categoryId) }
     }
 
     fun onSearchQueryChanged(query: String) {
-        searchQuery.value = query
+        filterState.update { it.copy(searchQuery = query) }
+    }
+
+    fun onBookmarkToggle(articleUrl: String) {
+        viewModelScope.launch {
+            newsRepository.toggleBookmark(articleUrl)
+        }
     }
 
     fun onRefresh() {
-        if (loadState.value.isRefreshing || loadState.value.isInitialLoading) return
-        loadNews(isRefresh = true)
+        if (syncState.value.isSyncing) return
+        syncNews(isManualRefresh = true)
     }
 
     fun onRetry() {
-        loadNews(isRefresh = false)
+        if (syncState.value.isSyncing) return
+        syncNews(isManualRefresh = false)
     }
 
-    fun onRefreshErrorDismissed() {
-        loadState.value = loadState.value.copy(refreshErrorMessage = null)
-    }
-
-    private fun loadNews(isRefresh: Boolean) {
-        viewModelScope.launch {
-            if (isRefresh && loadState.value.feed != null) {
-                loadState.value = loadState.value.copy(
-                    isRefreshing = true,
-                    refreshErrorMessage = null,
-                )
+    fun onUserMessageShown(messageId: Long) {
+        syncState.update { current ->
+            if (current.userMessage?.id == messageId) {
+                current.copy(userMessage = null)
             } else {
-                loadState.value = loadState.value.copy(
-                    isInitialLoading = true,
-                    isRefreshing = false,
-                    errorMessage = null,
-                    refreshErrorMessage = null,
+                current
+            }
+        }
+    }
+
+    private fun syncNews(isManualRefresh: Boolean) {
+        viewModelScope.launch {
+            syncState.update { current ->
+                current.copy(
+                    isSyncing = true,
+                    isManualRefreshing = isManualRefresh,
+                    lastSyncError = null,
+                    userMessage = null,
                 )
             }
 
-            newsRepository.getNewsFeed()
-                .onSuccess { response ->
-                    loadState.value = LoadState(
-                        feed = response,
-                        isInitialLoading = false,
-                        isRefreshing = false,
-                        errorMessage = null,
-                        refreshErrorMessage = null,
-                    )
+            newsRepository.syncNewsFeed()
+                .onSuccess {
+                    syncState.update { current ->
+                        current.copy(
+                            isSyncing = false,
+                            isManualRefreshing = false,
+                            lastSyncError = null,
+                            userMessage = null,
+                        )
+                    }
                 }
                 .onFailure { error ->
-                    val readableMessage = error.localizedMessage?.takeIf { it.isNotBlank() }
+                    val readableError = error.localizedMessage?.takeIf { it.isNotBlank() }
                         ?: "ニュースの取得に失敗しました。通信環境を確認してください。"
-                    val existingFeed = loadState.value.feed
-                    if (isRefresh && existingFeed != null) {
-                        loadState.value = loadState.value.copy(
-                            isRefreshing = false,
-                            refreshErrorMessage = "更新に失敗しました: $readableMessage",
-                        )
-                    } else {
-                        loadState.value = LoadState(
-                            feed = null,
-                            isInitialLoading = false,
-                            isRefreshing = false,
-                            errorMessage = readableMessage,
-                            refreshErrorMessage = null,
+                    syncState.update { current ->
+                        current.copy(
+                            isSyncing = false,
+                            isManualRefreshing = false,
+                            lastSyncError = readableError,
+                            userMessage = UserMessage(
+                                id = messageIdGenerator.incrementAndGet(),
+                                message = OFFLINE_CACHE_MESSAGE,
+                            ),
                         )
                     }
                 }
@@ -124,49 +171,81 @@ class NewsFeedViewModel(
     }
 
     private fun buildUiState(
-        loadState: LoadState,
-        selectedCategoryId: String?,
-        searchQuery: String,
-    ): NewsUiState {
-        if (loadState.isInitialLoading && loadState.feed == null) {
-            return NewsUiState.Loading
-        }
-        val feed = loadState.feed
-            ?: return NewsUiState.Error(
-                message = loadState.errorMessage ?: "ニュースの取得に失敗しました。",
-            )
-
-        val allArticles = feed.articles.map { it.toUiModel(zoneId) }
-        val categories = buildCategories(allArticles)
-        val effectiveCategoryId = selectedCategoryId?.takeIf { id ->
-            categories.any { it.id == id }
-        }
-
-        val normalizedQuery = searchQuery.trim().lowercase(Locale.ROOT)
-        val filteredArticles = allArticles.filter { article ->
-            val matchesCategory = effectiveCategoryId == null || article.regionCode == effectiveCategoryId
-            val matchesQuery = normalizedQuery.isEmpty() ||
-                article.title.lowercase(Locale.ROOT).contains(normalizedQuery) ||
-                article.originalTitle.lowercase(Locale.ROOT).contains(normalizedQuery) ||
-                article.summary.lowercase(Locale.ROOT).contains(normalizedQuery) ||
-                article.source.lowercase(Locale.ROOT).contains(normalizedQuery) ||
-                article.regionLabel.lowercase(Locale.ROOT).contains(normalizedQuery)
-            matchesCategory && matchesQuery
-        }
-
-        return NewsUiState.Success(
-            articles = filteredArticles,
-            totalArticleCount = allArticles.size,
-            availableCategories = categories,
-            selectedCategoryId = effectiveCategoryId,
-            searchQuery = searchQuery,
-            updatedAtLabel = formatTimestamp(feed.updatedAt, zoneId),
-            isRefreshing = loadState.isRefreshing,
-            refreshErrorMessage = loadState.refreshErrorMessage,
-        )
-    }
+        localSnapshot: LocalSnapshot,
+        filters: FilterState,
+        sync: SyncState,
+    ): NewsUiState = computeUiState(
+        localSnapshot = localSnapshot,
+        filters = filters,
+        sync = sync,
+        zoneId = zoneId,
+    )
 
     companion object {
+        const val OFFLINE_CACHE_MESSAGE = "オフラインのためキャッシュを表示しています"
+
+        internal fun computeUiState(
+            localSnapshot: LocalSnapshot,
+            filters: FilterState,
+            sync: SyncState,
+            zoneId: ZoneId,
+        ): NewsUiState {
+            if (!localSnapshot.isLoaded) {
+                return NewsUiState.Loading
+            }
+
+            val feedArticles = localSnapshot.feed.articles.map { it.toUiModel(zoneId) }
+            val bookmarkedArticles = localSnapshot.bookmarkedArticles.map { it.toUiModel(zoneId) }
+            val hasCachedContent = feedArticles.isNotEmpty() || bookmarkedArticles.isNotEmpty()
+
+            if (!hasCachedContent) {
+                if (sync.isSyncing) {
+                    return NewsUiState.Loading
+                }
+                if (sync.lastSyncError != null) {
+                    return NewsUiState.Error(message = sync.lastSyncError)
+                }
+            }
+
+            val activeSourceArticles = when (filters.displayMode) {
+                NewsDisplayMode.ALL -> feedArticles
+                NewsDisplayMode.BOOKMARKS -> bookmarkedArticles
+            }
+
+            val categories = buildCategories(activeSourceArticles)
+            val effectiveCategoryId = filters.selectedCategoryId?.takeIf { id ->
+                categories.any { it.id == id }
+            }
+
+            val normalizedQuery = filters.searchQuery.trim().lowercase(Locale.ROOT)
+            val filteredArticles = activeSourceArticles.filter { article ->
+                val matchesCategory = effectiveCategoryId == null || article.regionCode == effectiveCategoryId
+                val matchesQuery = normalizedQuery.isEmpty() ||
+                    article.title.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                    article.originalTitle.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                    article.summary.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                    article.source.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                    article.regionLabel.lowercase(Locale.ROOT).contains(normalizedQuery)
+                matchesCategory && matchesQuery
+            }
+
+            return NewsUiState.Success(
+                articles = filteredArticles,
+                totalArticleCountInMode = activeSourceArticles.size,
+                bookmarkCount = bookmarkedArticles.size,
+                displayMode = filters.displayMode,
+                availableCategories = categories,
+                selectedCategoryId = effectiveCategoryId,
+                searchQuery = filters.searchQuery,
+                updatedAtLabel = localSnapshot.feed.updatedAt
+                    .takeIf { it.isNotBlank() }
+                    ?.let { formatTimestamp(it, zoneId) }
+                    .orEmpty(),
+                isRefreshing = sync.isManualRefreshing,
+                userMessage = sync.userMessage,
+            )
+        }
+
         private val DISPLAY_DATE_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("MM/dd HH:mm", Locale.JAPAN)
 
@@ -244,7 +323,7 @@ class NewsFeedViewModel(
             }
         }
 
-        internal fun NewsArticle.toUiModel(zoneId: ZoneId): NewsArticleUiModel {
+        internal fun CachedArticle.toUiModel(zoneId: ZoneId): NewsArticleUiModel {
             return NewsArticleUiModel(
                 url = url,
                 title = title.ifBlank { originalTitle },
@@ -257,6 +336,7 @@ class NewsFeedViewModel(
                 heroImageUrl = imageUrl?.takeIf { it.isNotBlank() },
                 faviconUrl = extractFaviconUrl(url),
                 sourceInitials = extractSourceInitials(source),
+                isBookmarked = isBookmarked,
             )
         }
     }

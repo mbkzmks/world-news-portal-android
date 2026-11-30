@@ -13,6 +13,7 @@ import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun NewsFeedRoute(
+    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: NewsFeedViewModel = koinViewModel(),
 ) {
@@ -21,12 +22,15 @@ fun NewsFeedRoute(
 
     NewsFeedScreen(
         uiState = uiState,
+        onDisplayModeSelected = viewModel::onDisplayModeSelected,
         onCategorySelected = viewModel::onCategorySelected,
         onSearchQueryChanged = viewModel::onSearchQueryChanged,
+        onBookmarkToggle = viewModel::onBookmarkToggle,
         onRefresh = viewModel::onRefresh,
         onRetry = viewModel::onRetry,
-        onRefreshErrorDismissed = viewModel::onRefreshErrorDismissed,
+        onUserMessageShown = viewModel::onUserMessageShown,
         onArticleClick = { url -> openArticleInCustomTabs(context, url) },
+        onSettingsClick = onSettingsClick,
         modifier = modifier,
     )
 }
