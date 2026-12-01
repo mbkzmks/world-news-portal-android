@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!--
+        Android 12+ SplashScreen API icon specification:
+        Outer canvas = 288dp x 288dp, visible central circle = 160dp diameter (radius 80dp).
+        Medallion radius = 64dp (diameter 128dp) fits comfortably inside the circular mask.
+    -->
+    <path
+        android:fillColor="#142D3A"
+        android:pathData="M144,144m-64,0a64,64 0,1 1,128 0a64,64 0,1 1,-128 0" />
+
+    <!-- Subtle outer rim for high contrast on both light (#F8F8F4) and dark (#0E171C) backgrounds -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M144,144m-62.5,0a62.5,62.5 0,1 1,125 0a62.5,62.5 0,1 1,-125 0"
+        android:strokeAlpha="0.35"
+        android:strokeColor="#5A8EA6"
+        android:strokeWidth="2.5" />
+
+    <!-- Outer World Globe circle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M141,146m-36,0a36,36 0,1 1,72 0a36,36 0,1 1,-72 0"
+        android:strokeColor="#F8F8F4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5.5" />
+
+    <!-- Central Meridian Ellipse -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M141,110a16.5,36 0,1 0,0 72a16.5,36 0,1 0,0 -72z"
+        android:strokeColor="#F8F8F4"
+        android:strokeWidth="4.0" />
+
+    <!-- Equator line -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M105,146L177,146"
+        android:strokeColor="#F8F8F4"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.0" />
+
+    <!-- Northern Latitude arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M111,130Q141,138.5 171,130"
+        android:strokeColor="#F8F8F4"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.4" />
+
+    <!-- Southern Latitude arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M111,162Q141,153.5 171,162"
+        android:strokeColor="#F8F8F4"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.4" />
+
+    <!-- Cutout halo for Popcorn Orange beacon dot -->
+    <path
+        android:fillColor="#142D3A"
+        android:pathData="M170,118m-16,0a16,16 0,1 1,32 0a16,16 0,1 1,-32 0" />
+
+    <!-- Popcorn Orange beacon dot (#E77339) -->
+    <path
+        android:fillColor="#E77339"
+        android:pathData="M170,118m-11.5,0a11.5,11.5 0,1 1,23 0a11.5,11.5 0,1 1,-23 0" />
+
+    <!-- Warm Cream inner highlight (#FFF3DE) -->
+    <path
+        android:fillColor="#FFF3DE"
+        android:pathData="M167,115m-2.7,0a2.7,2.7 0,1 1,5.4 0a2.7,2.7 0,1 1,-5.4 0" />
+</vector>

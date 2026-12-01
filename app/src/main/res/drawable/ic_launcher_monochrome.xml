@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Single-color monochrome adaptive icon for Android 13+ themed launchers -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M60.5,35.8A21,21 0,1 0,72.2 49.0"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M52,34a9.5,21 0,1 0,0 42a9.5,21 0,1 0,0 -42z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.3" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,55L73,55"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.3" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34.5,45.5Q50,50 61,47.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34.5,64.5Q52,59.5 69.5,64.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+
+    <!-- Popcorn beacon dot in crisp solid monochrome -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M69,39m-6.8,0a6.8,6.8 0,1 1,13.6 0a6.8,6.8 0,1 1,-13.6 0" />
+</vector>

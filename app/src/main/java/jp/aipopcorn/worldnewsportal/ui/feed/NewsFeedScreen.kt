@@ -1,11 +1,16 @@
 package jp.aipopcorn.worldnewsportal.ui.feed
 
 import android.content.res.Configuration
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,36 +26,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +66,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
@@ -71,27 +76,38 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import jp.aipopcorn.worldnewsportal.ui.theme.AppIcons
+import jp.aipopcorn.worldnewsportal.ui.theme.AppTab
+import jp.aipopcorn.worldnewsportal.ui.theme.LocalDarkTheme
+import jp.aipopcorn.worldnewsportal.ui.theme.PopcornBottomBar
 import jp.aipopcorn.worldnewsportal.ui.theme.WorldNewsPortalTheme
+import jp.aipopcorn.worldnewsportal.ui.theme.regionBadgePaletteFor
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewsFeedScreen(
     uiState: NewsUiState,
-    onDisplayModeSelected: (NewsDisplayMode) -> Unit,
+    activeTab: AppTab,
+    onTabSelected: (AppTab) -> Unit,
     onCategorySelected: (String?) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onBookmarkToggle: (String) -> Unit,
@@ -99,16 +115,23 @@ fun NewsFeedScreen(
     onRetry: () -> Unit,
     onUserMessageShown: (Long) -> Unit,
     onArticleClick: (String) -> Unit,
-    onSettingsClick: () -> Unit,
+    onArticleDetailDismiss: () -> Unit,
+    onShareArticle: (title: String, url: String) -> Unit,
+    onOpenOriginalArticle: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
     val successState = uiState as? NewsUiState.Success
     val searchQuery = successState?.searchQuery.orEmpty()
-    val updatedAtLabel = successState?.updatedAtLabel
     val userMessage = successState?.userMessage
+    val bookmarkCount = successState?.bookmarkCount ?: 0
+    val displayMode = when (activeTab) {
+        AppTab.BOOKMARKS -> NewsDisplayMode.BOOKMARKS
+        else -> NewsDisplayMode.ALL
+    }
 
     LaunchedEffect(userMessage?.id) {
         if (userMessage != null) {
@@ -117,16 +140,29 @@ fun NewsFeedScreen(
         }
     }
 
+    val selectedArticle = successState?.selectedArticle
+    if (selectedArticle != null) {
+        ArticleDetailSheet(
+            article = selectedArticle,
+            onDismiss = onArticleDetailDismiss,
+            onBookmarkToggle = { onBookmarkToggle(selectedArticle.url) },
+            onShareClick = { onShareArticle(selectedArticle.title, selectedArticle.url) },
+            onOpenOriginalClick = { onOpenOriginalArticle(selectedArticle.url) },
+        )
+    }
+
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            NewsFeedTopBar(
+            PopcornTopBar(
                 isSearchActive = isSearchActive,
                 searchQuery = searchQuery,
-                displayMode = successState?.displayMode ?: NewsDisplayMode.ALL,
-                updatedAtLabel = updatedAtLabel,
+                displayMode = displayMode,
                 searchEnabled = successState != null,
+                scrollBehavior = scrollBehavior,
                 onSearchOpen = { isSearchActive = true },
                 onSearchClose = {
                     isSearchActive = false
@@ -135,15 +171,18 @@ fun NewsFeedScreen(
                     }
                 },
                 onSearchQueryChanged = onSearchQueryChanged,
-                onSettingsClick = onSettingsClick,
             )
         },
         bottomBar = {
-            if (successState != null) {
-                NewsFeedNavigationBar(
-                    displayMode = successState.displayMode,
-                    bookmarkCount = successState.bookmarkCount,
-                    onDisplayModeSelected = onDisplayModeSelected,
+            Column {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                PopcornBottomBar(
+                    selectedTab = activeTab,
+                    bookmarkCount = bookmarkCount,
+                    onTabSelected = onTabSelected,
                 )
             }
         },
@@ -187,16 +226,15 @@ fun NewsFeedScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewsFeedTopBar(
+private fun PopcornTopBar(
     isSearchActive: Boolean,
     searchQuery: String,
     displayMode: NewsDisplayMode,
-    updatedAtLabel: String?,
     searchEnabled: Boolean,
+    scrollBehavior: TopAppBarScrollBehavior,
     onSearchOpen: () -> Unit,
     onSearchClose: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
-    onSettingsClick: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -207,14 +245,11 @@ private fun NewsFeedTopBar(
         }
     }
 
-    val topBarTitle = when (displayMode) {
-        NewsDisplayMode.ALL -> "World News Portal"
-        NewsDisplayMode.BOOKMARKS -> "ブックマーク"
-    }
-
     TopAppBar(
+        scrollBehavior = scrollBehavior,
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
         ),
         title = {
@@ -228,7 +263,7 @@ private fun NewsFeedTopBar(
                     placeholder = {
                         Text(
                             text = when (displayMode) {
-                                NewsDisplayMode.ALL -> "キーワード・メディア名で検索"
+                                NewsDisplayMode.ALL -> "気になるニュースを探す"
                                 NewsDisplayMode.BOOKMARKS -> "ブックマーク内を検索"
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -248,19 +283,22 @@ private fun NewsFeedTopBar(
                     ),
                 )
             } else {
-                Column {
-                    Text(
-                        text = topBarTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (displayMode == NewsDisplayMode.ALL && !updatedAtLabel.isNullOrBlank()) {
-                        Text(
-                            text = "最終更新 $updatedAtLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                when (displayMode) {
+                    NewsDisplayMode.ALL -> PopcornBrandTitle()
+                    NewsDisplayMode.BOOKMARKS -> {
+                        Column {
+                            Text(
+                                text = "SAVED ARTICLES",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                            Text(
+                                text = "ブックマーク",
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -273,19 +311,11 @@ private fun NewsFeedTopBar(
                         contentDescription = "検索を閉じる",
                     )
                 }
-            } else {
-                if (searchEnabled) {
-                    IconButton(onClick = onSearchOpen) {
-                        Icon(
-                            imageVector = AppIcons.Search,
-                            contentDescription = "記事を検索",
-                        )
-                    }
-                }
-                IconButton(onClick = onSettingsClick) {
+            } else if (searchEnabled) {
+                IconButton(onClick = onSearchOpen) {
                     Icon(
-                        imageVector = AppIcons.Settings,
-                        contentDescription = "設定",
+                        imageVector = AppIcons.Search,
+                        contentDescription = "ニュースを検索",
                     )
                 }
             }
@@ -294,50 +324,49 @@ private fun NewsFeedTopBar(
 }
 
 @Composable
-private fun NewsFeedNavigationBar(
-    displayMode: NewsDisplayMode,
-    bookmarkCount: Int,
-    onDisplayModeSelected: (NewsDisplayMode) -> Unit,
-) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
+private fun PopcornBrandTitle() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        NavigationBarItem(
-            selected = displayMode == NewsDisplayMode.ALL,
-            onClick = { onDisplayModeSelected(NewsDisplayMode.ALL) },
-            icon = {
-                Icon(
-                    imageVector = AppIcons.Feed,
-                    contentDescription = "すべての記事",
+        Surface(
+            modifier = Modifier
+                .size(34.dp)
+                .rotate(-7f),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "🍿",
+                    fontSize = 18.sp,
                 )
-            },
-            label = { Text(text = "すべて") },
-        )
-        NavigationBarItem(
-            selected = displayMode == NewsDisplayMode.BOOKMARKS,
-            onClick = { onDisplayModeSelected(NewsDisplayMode.BOOKMARKS) },
-            icon = {
-                BadgedBox(
-                    badge = {
-                        if (bookmarkCount > 0) {
-                            Badge {
-                                Text(text = bookmarkCount.toString())
-                            }
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (displayMode == NewsDisplayMode.BOOKMARKS) {
-                            AppIcons.Bookmark
-                        } else {
-                            AppIcons.BookmarkBorder
-                        },
-                        contentDescription = "ブックマーク済み",
-                    )
-                }
-            },
-            label = { Text(text = "ブックマーク") },
-        )
+            }
+        }
+        Column {
+            Text(
+                text = "海外ニュースポータル",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Text(
+                text = buildAnnotatedString {
+                    append("ポップコーン")
+                    withStyle(
+                        SpanStyle(
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Black,
+                        ),
+                    ) {
+                        append(".")
+                    }
+                },
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -351,13 +380,22 @@ private fun NewsFeedSuccessContent(
     onRefresh: () -> Unit,
     onArticleClick: (String) -> Unit,
 ) {
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(uiState.selectedCategoryId, uiState.displayMode) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         if (uiState.availableCategories.size > 1) {
-            CategoryFilterRow(
+            RegionCategoryTabRow(
                 categories = uiState.availableCategories,
                 selectedCategoryId = uiState.selectedCategoryId,
                 onCategorySelected = onCategorySelected,
             )
+        } else {
             HorizontalDivider(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant,
@@ -383,25 +421,23 @@ private fun NewsFeedSuccessContent(
 
                 else -> {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 16.dp,
-                            top = 12.dp,
+                            top = 14.dp,
                             end = 16.dp,
                             bottom = 24.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        item(key = "feed_count_header") {
-                            val headerText = when (uiState.displayMode) {
-                                NewsDisplayMode.ALL -> "${uiState.articles.size}件の記事"
-                                NewsDisplayMode.BOOKMARKS -> "${uiState.articles.size}件のブックマーク"
-                            }
-                            Text(
-                                text = headerText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp),
+                        item(key = "portal_section_header") {
+                            PortalSectionHeader(
+                                eyebrow = uiState.sectionEyebrow,
+                                title = uiState.sectionTitle,
+                                count = uiState.articles.size,
+                                updatedAtLabel = uiState.updatedAtLabel,
+                                showUpdateInfo = uiState.displayMode == NewsDisplayMode.ALL,
                             )
                         }
 
@@ -423,45 +459,128 @@ private fun NewsFeedSuccessContent(
 }
 
 @Composable
-private fun CategoryFilterRow(
+private fun RegionCategoryTabRow(
     categories: List<NewsCategory>,
     selectedCategoryId: String?,
     onCategorySelected: (String?) -> Unit,
 ) {
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val selectedIndex = categories.indexOfFirst { it.id == selectedCategoryId }.coerceAtLeast(0)
+
+    PrimaryScrollableTabRow(
+        selectedTabIndex = selectedIndex,
+        edgePadding = 12.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        contentColor = MaterialTheme.colorScheme.secondary,
+        indicator = {
+            TabRowDefaults.PrimaryIndicator(
+                modifier = Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = true),
+                width = 48.dp,
+                height = 3.dp,
+                color = MaterialTheme.colorScheme.secondary,
+                shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+            )
+        },
+        divider = {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+        },
     ) {
-        items(
-            items = categories,
-            key = { it.id ?: "all" },
-        ) { category ->
-            val selected = category.id == selectedCategoryId
-            FilterChip(
+        categories.forEachIndexed { index, category ->
+            val selected = index == selectedIndex
+            Tab(
                 selected = selected,
                 onClick = { onCategorySelected(category.id) },
-                label = {
-                    Text(
-                        text = "${category.label} (${category.count})",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                },
-                leadingIcon = if (selected) {
-                    {
-                        Icon(
-                            imageVector = AppIcons.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(FilterChipDefaults.IconSize),
+                selectedContentColor = MaterialTheme.colorScheme.secondary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = category.icon,
+                            fontSize = 14.sp,
+                        )
+                        Text(
+                            text = category.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            maxLines = 1,
                         )
                     }
-                } else {
-                    null
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun PortalSectionHeader(
+    eyebrow: String,
+    title: String,
+    count: Int,
+    updatedAtLabel: String,
+    showUpdateInfo: Boolean,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondary),
+            )
+            Text(
+                text = eyebrow,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${count}件",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+        }
+
+        if (showUpdateInfo && updatedAtLabel.isNotBlank()) {
+            Text(
+                text = "世界のいまを、ひとつまみ。  •  最終更新 $updatedAtLabel",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(top = 4.dp),
+            thickness = 2.dp,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -472,12 +591,18 @@ private fun NewsArticleCard(
     onBookmarkClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(
+    val isDark = LocalDarkTheme.current
+    val regionPalette = remember(article.regionCode, isDark) {
+        regionBadgePaletteFor(article.regionCode, isDark)
+    }
+
+    OutlinedCard(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.elevatedCardColors(
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.outlinedCardElevation(defaultElevation = 1.dp),
+        colors = CardDefaults.outlinedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         ),
     ) {
@@ -486,6 +611,7 @@ private fun NewsArticleCard(
                 HeroArticleThumbnail(
                     imageUrl = article.heroImageUrl,
                     contentDescription = article.title,
+                    modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp),
                 )
             }
 
@@ -495,30 +621,25 @@ private fun NewsArticleCard(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                ArticleMetadataRow(
+                    regionIcon = article.regionIcon,
+                    regionLabel = article.regionLabel,
+                    regionContainerColor = regionPalette.containerColor,
+                    regionContentColor = regionPalette.contentColor,
+                    source = article.source,
+                    relativeTimeLabel = article.relativeTimeLabel,
+                    faviconUrl = if (article.heroImageUrl != null) article.faviconUrl else null,
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    if (article.heroImageUrl == null) {
-                        PublisherThumbnail(
-                            faviconUrl = article.faviconUrl,
-                            sourceInitials = article.sourceInitials,
-                            sourceName = article.source,
-                        )
-                    }
-
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        ArticleMetadataRow(
-                            regionLabel = article.regionLabel,
-                            source = article.source,
-                            publishedAt = article.publishedAtFormatted,
-                            faviconUrl = if (article.heroImageUrl != null) article.faviconUrl else null,
-                        )
-
                         Text(
                             text = article.title,
                             style = MaterialTheme.typography.titleMedium,
@@ -526,41 +647,27 @@ private fun NewsArticleCard(
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
+
+                        if (article.summary.isNotBlank()) {
+                            Text(
+                                text = article.summary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = onBookmarkClick,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (article.isBookmarked) {
-                                AppIcons.Bookmark
-                            } else {
-                                AppIcons.BookmarkBorder
-                            },
-                            contentDescription = if (article.isBookmarked) {
-                                "ブックマークを解除"
-                            } else {
-                                "ブックマークに保存"
-                            },
-                            tint = if (article.isBookmarked) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(22.dp),
+                    if (article.heroImageUrl == null) {
+                        PublisherSquareThumbnail(
+                            faviconUrl = article.faviconUrl,
+                            sourceInitials = article.sourceInitials,
+                            sourceName = article.source,
+                            accentContainerColor = regionPalette.containerColor,
+                            accentContentColor = regionPalette.contentColor,
                         )
                     }
-                }
-
-                if (article.summary.isNotBlank()) {
-                    Text(
-                        text = article.summary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
 
                 HorizontalDivider(
@@ -573,31 +680,33 @@ private fun NewsArticleCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = article.originalTitle.ifBlank { article.source },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "元記事",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = article.originalTitle.ifBlank { article.source },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Icon(
                             imageVector = AppIcons.OpenInNew,
-                            contentDescription = "ブラウザで開く",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
+                            contentDescription = "元記事を開く",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(13.dp),
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    AnimatedBookmarkButton(
+                        isBookmarked = article.isBookmarked,
+                        onClick = onBookmarkClick,
+                    )
                 }
             }
         }
@@ -605,7 +714,58 @@ private fun NewsArticleCard(
 }
 
 @Composable
-private fun rememberCachedImageRequest(imageUrl: String): ImageRequest {
+private fun AnimatedBookmarkButton(
+    isBookmarked: Boolean,
+    onClick: () -> Unit,
+) {
+    var isBouncing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isBouncing) {
+        if (isBouncing) {
+            delay(140)
+            isBouncing = false
+        }
+    }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isBouncing) 1.28f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "bookmark_scale",
+    )
+
+    val tint by animateColorAsState(
+        targetValue = if (isBookmarked) {
+            MaterialTheme.colorScheme.secondary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(durationMillis = 200),
+        label = "bookmark_tint",
+    )
+
+    IconButton(
+        onClick = {
+            isBouncing = true
+            onClick()
+        },
+        modifier = Modifier.size(36.dp),
+    ) {
+        Icon(
+            imageVector = if (isBookmarked) AppIcons.Bookmark else AppIcons.BookmarkBorder,
+            contentDescription = if (isBookmarked) "ブックマークを解除" else "ブックマークに保存",
+            tint = tint,
+            modifier = Modifier
+                .size(21.dp)
+                .scale(scale),
+        )
+    }
+}
+
+@Composable
+internal fun rememberCachedImageRequest(imageUrl: String): ImageRequest {
     val platformContext = LocalPlatformContext.current
     return remember(platformContext, imageUrl) {
         ImageRequest.Builder(platformContext)
@@ -620,7 +780,7 @@ private fun rememberCachedImageRequest(imageUrl: String): ImageRequest {
 }
 
 @Composable
-private fun rememberGradientPlaceholderPainter(
+internal fun rememberGradientPlaceholderPainter(
     startColor: Color,
     endColor: Color,
 ): Painter {
@@ -643,10 +803,11 @@ private fun rememberGradientPlaceholderPainter(
 private fun HeroArticleThumbnail(
     imageUrl: String,
     contentDescription: String,
+    modifier: Modifier = Modifier,
 ) {
     var hasLoadedImage by remember(imageUrl) { mutableStateOf(false) }
     val imageRequest = rememberCachedImageRequest(imageUrl)
-    val gradientStart = MaterialTheme.colorScheme.surfaceVariant
+    val gradientStart = MaterialTheme.colorScheme.surfaceContainerLow
     val gradientEnd = MaterialTheme.colorScheme.secondaryContainer
     val placeholderPainter = rememberGradientPlaceholderPainter(
         startColor = gradientStart,
@@ -654,9 +815,10 @@ private fun HeroArticleThumbnail(
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(12.dp))
             .background(
                 brush = Brush.linearGradient(
                     colors = listOf(gradientStart, gradientEnd),
@@ -687,30 +849,32 @@ private fun HeroArticleThumbnail(
 }
 
 @Composable
-private fun PublisherThumbnail(
+private fun PublisherSquareThumbnail(
     faviconUrl: String?,
     sourceInitials: String,
     sourceName: String,
+    accentContainerColor: Color,
+    accentContentColor: Color,
 ) {
     var hasLoadedImage by remember(faviconUrl) { mutableStateOf(false) }
-    val gradientStart = MaterialTheme.colorScheme.primaryContainer
-    val gradientEnd = MaterialTheme.colorScheme.secondaryContainer
+    val secondaryEnd = MaterialTheme.colorScheme.surfaceContainerLow
     val fallbackPainter = rememberGradientPlaceholderPainter(
         startColor = Color.Transparent,
         endColor = Color.Transparent,
     )
 
     Surface(
-        modifier = Modifier.size(56.dp),
+        modifier = Modifier.size(72.dp),
         shape = RoundedCornerShape(12.dp),
         color = Color.Transparent,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     brush = Brush.linearGradient(
-                        colors = listOf(gradientStart, gradientEnd),
+                        colors = listOf(accentContainerColor, secondaryEnd),
                     ),
                 ),
             contentAlignment = Alignment.Center,
@@ -718,9 +882,9 @@ private fun PublisherThumbnail(
             if (!hasLoadedImage) {
                 Text(
                     text = sourceInitials,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accentContentColor,
                 )
             }
             if (faviconUrl != null) {
@@ -735,7 +899,7 @@ private fun PublisherThumbnail(
                     onSuccess = { hasLoadedImage = true },
                     onError = { hasLoadedImage = false },
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(8.dp)),
                 )
             }
@@ -745,25 +909,28 @@ private fun PublisherThumbnail(
 
 @Composable
 private fun ArticleMetadataRow(
+    regionIcon: String,
     regionLabel: String,
+    regionContainerColor: Color,
+    regionContentColor: Color,
     source: String,
-    publishedAt: String,
+    relativeTimeLabel: String,
     faviconUrl: String?,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = CircleShape,
+            color = regionContainerColor,
         ) {
             Text(
-                text = regionLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                text = "$regionIcon $regionLabel",
+                style = MaterialTheme.typography.labelMedium,
+                color = regionContentColor,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                 maxLines = 1,
             )
         }
@@ -787,20 +954,14 @@ private fun ArticleMetadataRow(
         Text(
             text = source,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f),
         )
 
         Text(
-            text = "•",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Text(
-            text = publishedAt,
+            text = relativeTimeLabel,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -829,15 +990,16 @@ private fun NewsFeedLoadingContent() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             repeat(4) {
                 Box(
                     modifier = Modifier
-                        .width(78.dp)
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .width(74.dp)
+                        .height(26.dp)
+                        .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
             }
@@ -846,14 +1008,15 @@ private fun NewsFeedLoadingContent() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             repeat(4) {
-                ElevatedCard(
+                OutlinedCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.elevatedCardColors(
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    colors = CardDefaults.outlinedCardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                     ),
                 ) {
@@ -863,24 +1026,18 @@ private fun NewsFeedLoadingContent() {
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(16.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.55f)
-                                        .height(14.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                )
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -890,27 +1047,26 @@ private fun NewsFeedLoadingContent() {
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(0.8f)
+                                        .fillMaxWidth(0.85f)
                                         .height(18.dp)
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant),
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.7f)
+                                        .height(13.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                            )
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(14.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.7f)
-                                .height(14.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                        )
                     }
                 }
             }
@@ -958,7 +1114,7 @@ private fun NewsFeedErrorContent(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(text = "再試行")
+            Text(text = "もう一度読み込む")
         }
     }
 }
@@ -972,13 +1128,21 @@ private fun EmptyBookmarksContent() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = AppIcons.BookmarkBorder,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(48.dp),
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+        Surface(
+            modifier = Modifier.size(64.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = AppIcons.BookmarkBorder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "ブックマークした記事はまだありません",
             style = MaterialTheme.typography.titleSmall,
@@ -987,7 +1151,7 @@ private fun EmptyBookmarksContent() {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "記事カードのブックマークアイコンをタップすると、あとで読むリストに保存できます。",
+            text = "気になるニュースカードのブックマークアイコンをタップすると、オフラインでも読めるリストに保存できます。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -1015,15 +1179,22 @@ private fun EmptyFilterResultContent(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = "条件に一致する記事が見つかりませんでした",
+            text = "該当するニュースがありません",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "別のキーワードや地域で探してみてください。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         if (hasActiveFilter) {
             Spacer(modifier = Modifier.height(16.dp))
             FilledTonalButton(onClick = onClearFilters) {
-                Text(text = "フィルタを解除")
+                Text(text = "すべてのニュースを見る")
             }
         }
     }
@@ -1038,35 +1209,41 @@ private val previewSampleArticles = listOf(
         source = "CNA",
         regionCode = "sea",
         regionLabel = "東南アジア",
-        publishedAtFormatted = "11/27 17:31",
+        regionIcon = "🌏",
+        publishedAtFormatted = "11/30 08:31",
+        relativeTimeLabel = "2時間前",
         heroImageUrl = null,
         faviconUrl = "https://www.google.com/s2/favicons?domain=www.channelnewsasia.com&sz=128",
         sourceInitials = "CN",
         isBookmarked = true,
     ),
     NewsArticleUiModel(
-        url = "https://www.euronews.com/business/2026/11/27/eu-clean-tech-investment",
+        url = "https://www.euronews.com/business/2026/11/30/eu-clean-tech-investment",
         title = "欧州連合、次世代クリーンエネルギー技術への共同投資計画を採択",
         originalTitle = "EU adopts joint investment package for next-generation clean energy tech",
         summary = "欧州委員会は域内の再生可能エネルギー供給網を強化するため、加盟国間の新たな共同ファンド設立を発表した。",
         source = "Euronews",
         regionCode = "eu",
-        regionLabel = "欧州",
-        publishedAtFormatted = "11/27 16:45",
+        regionLabel = "EU",
+        regionIcon = "🇪🇺",
+        publishedAtFormatted = "11/30 07:45",
+        relativeTimeLabel = "3時間前",
         heroImageUrl = null,
         faviconUrl = "https://www.google.com/s2/favicons?domain=www.euronews.com&sz=128",
         sourceInitials = "EU",
         isBookmarked = false,
     ),
     NewsArticleUiModel(
-        url = "https://www.nytimes.com/2026/11/27/technology/ai-research-summit.html",
+        url = "https://www.nytimes.com/2026/11/30/technology/ai-research-summit.html",
         title = "米主要研究機関、次世代AI安全性評価の国際標準フレームワークを公表",
         originalTitle = "US research consortium releases international framework for AI safety benchmarks",
         summary = "日米欧の大学と研究機関が連携し、大規模モデルの透明性と検証可能性を高める新たな共通指標をまとめた。",
         source = "The New York Times",
         regionCode = "us",
-        regionLabel = "米国",
-        publishedAtFormatted = "11/27 15:10",
+        regionLabel = "アメリカ",
+        regionIcon = "🇺🇸",
+        publishedAtFormatted = "11/30 05:10",
+        relativeTimeLabel = "5時間前",
         heroImageUrl = null,
         faviconUrl = "https://www.google.com/s2/favicons?domain=www.nytimes.com&sz=128",
         sourceInitials = "TN",
@@ -1075,19 +1252,19 @@ private val previewSampleArticles = listOf(
 )
 
 private val previewSampleCategories = listOf(
-    NewsCategory(id = null, label = "すべて", count = 120),
-    NewsCategory(id = "us", label = "米国", count = 14),
-    NewsCategory(id = "eu", label = "欧州", count = 12),
-    NewsCategory(id = "china", label = "中国", count = 10),
-    NewsCategory(id = "sea", label = "東南アジア", count = 21),
-    NewsCategory(id = "india", label = "インド", count = 28),
-    NewsCategory(id = "mideast", label = "中東", count = 28),
-    NewsCategory(id = "latam", label = "中南米", count = 7),
+    NewsCategory(id = null, label = "すべて", icon = "🌐", englishLabel = "WORLD", count = 120),
+    NewsCategory(id = "us", label = "アメリカ", icon = "🇺🇸", englishLabel = "AMERICA", count = 14),
+    NewsCategory(id = "eu", label = "EU", icon = "🇪🇺", englishLabel = "EUROPE", count = 12),
+    NewsCategory(id = "china", label = "中国", icon = "🇨🇳", englishLabel = "CHINA", count = 10),
+    NewsCategory(id = "sea", label = "東南アジア", icon = "🌏", englishLabel = "SOUTHEAST ASIA", count = 21),
+    NewsCategory(id = "india", label = "インド", icon = "🇮🇳", englishLabel = "INDIA", count = 28),
+    NewsCategory(id = "mideast", label = "中東", icon = "🕌", englishLabel = "MIDDLE EAST", count = 28),
+    NewsCategory(id = "latam", label = "南米", icon = "🌎", englishLabel = "SOUTH AMERICA", count = 7),
 )
 
-@Preview(name = "Success - All (Light)", showBackground = true)
+@Preview(name = "News Feed - Light", showBackground = true)
 @Composable
-private fun NewsFeedScreenSuccessPreview() {
+private fun NewsFeedScreenLightPreview() {
     WorldNewsPortalTheme(darkTheme = false) {
         NewsFeedScreen(
             uiState = NewsUiState.Success(
@@ -1095,13 +1272,16 @@ private fun NewsFeedScreenSuccessPreview() {
                 totalArticleCountInMode = 120,
                 bookmarkCount = 2,
                 displayMode = NewsDisplayMode.ALL,
+                sectionEyebrow = "THE LATEST",
+                sectionTitle = "世界の最新ニュース",
                 availableCategories = previewSampleCategories,
                 selectedCategoryId = null,
                 searchQuery = "",
-                updatedAtLabel = "11/27 17:38",
+                updatedAtLabel = "11/30 08:38",
                 isRefreshing = false,
             ),
-            onDisplayModeSelected = {},
+            activeTab = AppTab.NEWS,
+            onTabSelected = {},
             onCategorySelected = {},
             onSearchQueryChanged = {},
             onBookmarkToggle = {},
@@ -1109,18 +1289,97 @@ private fun NewsFeedScreenSuccessPreview() {
             onRetry = {},
             onUserMessageShown = {},
             onArticleClick = {},
-            onSettingsClick = {},
+            onArticleDetailDismiss = {},
+            onShareArticle = { _, _ -> },
+            onOpenOriginalArticle = {},
         )
     }
 }
 
 @Preview(
-    name = "Success - Bookmarks (Dark)",
+    name = "News Feed - Dark",
     showBackground = true,
     uiMode = Configuration.UI_MODE_NIGHT_YES,
 )
 @Composable
-private fun NewsFeedScreenBookmarksDarkPreview() {
+private fun NewsFeedScreenDarkPreview() {
+    WorldNewsPortalTheme(darkTheme = true) {
+        NewsFeedScreen(
+            uiState = NewsUiState.Success(
+                articles = previewSampleArticles,
+                totalArticleCountInMode = 120,
+                bookmarkCount = 2,
+                displayMode = NewsDisplayMode.ALL,
+                sectionEyebrow = "SOUTHEAST ASIA",
+                sectionTitle = "東南アジアの最新ニュース",
+                availableCategories = previewSampleCategories,
+                selectedCategoryId = "sea",
+                searchQuery = "",
+                updatedAtLabel = "11/30 08:38",
+                isRefreshing = false,
+            ),
+            activeTab = AppTab.NEWS,
+            onTabSelected = {},
+            onCategorySelected = {},
+            onSearchQueryChanged = {},
+            onBookmarkToggle = {},
+            onRefresh = {},
+            onRetry = {},
+            onUserMessageShown = {},
+            onArticleClick = {},
+            onArticleDetailDismiss = {},
+            onShareArticle = { _, _ -> },
+            onOpenOriginalArticle = {},
+        )
+    }
+}
+
+@Preview(name = "Bookmarks - Light", showBackground = true)
+@Composable
+private fun BookmarksScreenLightPreview() {
+    val bookmarkedOnly = previewSampleArticles.filter { it.isBookmarked }
+    WorldNewsPortalTheme(darkTheme = false) {
+        NewsFeedScreen(
+            uiState = NewsUiState.Success(
+                articles = bookmarkedOnly,
+                totalArticleCountInMode = bookmarkedOnly.size,
+                bookmarkCount = bookmarkedOnly.size,
+                displayMode = NewsDisplayMode.BOOKMARKS,
+                sectionEyebrow = "SAVED ARTICLES",
+                sectionTitle = "ブックマークした記事",
+                availableCategories = listOf(
+                    NewsCategory(id = null, label = "すべて", icon = "🌐", englishLabel = "WORLD", count = 2),
+                    NewsCategory(id = "us", label = "アメリカ", icon = "🇺🇸", englishLabel = "AMERICA", count = 1),
+                    NewsCategory(id = "sea", label = "東南アジア", icon = "🌏", englishLabel = "SOUTHEAST ASIA", count = 1),
+                ),
+                selectedCategoryId = null,
+                searchQuery = "",
+                updatedAtLabel = "11/30 08:38",
+                isRefreshing = false,
+            ),
+            activeTab = AppTab.BOOKMARKS,
+            onTabSelected = {},
+            onCategorySelected = {},
+            onSearchQueryChanged = {},
+            onBookmarkToggle = {},
+            onRefresh = {},
+            onRetry = {},
+            onUserMessageShown = {},
+            onArticleClick = {},
+            onArticleDetailDismiss = {},
+            onShareArticle = { _, _ -> },
+            onOpenOriginalArticle = {},
+        )
+    }
+}
+
+@Preview(
+    name = "Bookmarks - Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun BookmarksScreenDarkPreview() {
     val bookmarkedOnly = previewSampleArticles.filter { it.isBookmarked }
     WorldNewsPortalTheme(darkTheme = true) {
         NewsFeedScreen(
@@ -1129,17 +1388,20 @@ private fun NewsFeedScreenBookmarksDarkPreview() {
                 totalArticleCountInMode = bookmarkedOnly.size,
                 bookmarkCount = bookmarkedOnly.size,
                 displayMode = NewsDisplayMode.BOOKMARKS,
+                sectionEyebrow = "SAVED ARTICLES",
+                sectionTitle = "ブックマークした記事",
                 availableCategories = listOf(
-                    NewsCategory(id = null, label = "すべて", count = 2),
-                    NewsCategory(id = "us", label = "米国", count = 1),
-                    NewsCategory(id = "sea", label = "東南アジア", count = 1),
+                    NewsCategory(id = null, label = "すべて", icon = "🌐", englishLabel = "WORLD", count = 2),
+                    NewsCategory(id = "us", label = "アメリカ", icon = "🇺🇸", englishLabel = "AMERICA", count = 1),
+                    NewsCategory(id = "sea", label = "東南アジア", icon = "🌏", englishLabel = "SOUTHEAST ASIA", count = 1),
                 ),
                 selectedCategoryId = null,
                 searchQuery = "",
-                updatedAtLabel = "11/27 17:38",
+                updatedAtLabel = "11/30 08:38",
                 isRefreshing = false,
             ),
-            onDisplayModeSelected = {},
+            activeTab = AppTab.BOOKMARKS,
+            onTabSelected = {},
             onCategorySelected = {},
             onSearchQueryChanged = {},
             onBookmarkToggle = {},
@@ -1147,7 +1409,9 @@ private fun NewsFeedScreenBookmarksDarkPreview() {
             onRetry = {},
             onUserMessageShown = {},
             onArticleClick = {},
-            onSettingsClick = {},
+            onArticleDetailDismiss = {},
+            onShareArticle = { _, _ -> },
+            onOpenOriginalArticle = {},
         )
     }
 }
@@ -1158,7 +1422,8 @@ private fun NewsFeedScreenLoadingPreview() {
     WorldNewsPortalTheme {
         NewsFeedScreen(
             uiState = NewsUiState.Loading,
-            onDisplayModeSelected = {},
+            activeTab = AppTab.NEWS,
+            onTabSelected = {},
             onCategorySelected = {},
             onSearchQueryChanged = {},
             onBookmarkToggle = {},
@@ -1166,7 +1431,9 @@ private fun NewsFeedScreenLoadingPreview() {
             onRetry = {},
             onUserMessageShown = {},
             onArticleClick = {},
-            onSettingsClick = {},
+            onArticleDetailDismiss = {},
+            onShareArticle = { _, _ -> },
+            onOpenOriginalArticle = {},
         )
     }
 }
@@ -1179,7 +1446,8 @@ private fun NewsFeedScreenErrorPreview() {
             uiState = NewsUiState.Error(
                 message = "サーバーに接続できませんでした。ネットワーク接続を確認してもう一度お試しください。",
             ),
-            onDisplayModeSelected = {},
+            activeTab = AppTab.NEWS,
+            onTabSelected = {},
             onCategorySelected = {},
             onSearchQueryChanged = {},
             onBookmarkToggle = {},
@@ -1187,7 +1455,9 @@ private fun NewsFeedScreenErrorPreview() {
             onRetry = {},
             onUserMessageShown = {},
             onArticleClick = {},
-            onSettingsClick = {},
+            onArticleDetailDismiss = {},
+            onShareArticle = { _, _ -> },
+            onOpenOriginalArticle = {},
         )
     }
 }

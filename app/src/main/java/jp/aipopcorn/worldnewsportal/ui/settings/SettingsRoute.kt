@@ -6,11 +6,12 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import jp.aipopcorn.worldnewsportal.ui.theme.AppTab
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun SettingsRoute(
-    onNavigateBack: () -> Unit,
+    onTabSelected: (AppTab) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
@@ -22,7 +23,7 @@ fun SettingsRoute(
 
     SettingsScreen(
         uiState = uiState,
-        onNavigateBack = onNavigateBack,
+        onTabSelected = onTabSelected,
         onClearCacheClick = viewModel::onClearCacheClick,
         onDismissConfirmDialog = viewModel::onDismissConfirmDialog,
         onConfirmClearCache = viewModel::onConfirmClearCache,

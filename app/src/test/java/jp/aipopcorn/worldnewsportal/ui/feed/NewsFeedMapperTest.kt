@@ -7,6 +7,7 @@ import jp.aipopcorn.worldnewsportal.ui.feed.NewsFeedViewModel.Companion.buildCat
 import jp.aipopcorn.worldnewsportal.ui.feed.NewsFeedViewModel.Companion.computeUiState
 import jp.aipopcorn.worldnewsportal.ui.feed.NewsFeedViewModel.Companion.extractFaviconUrl
 import jp.aipopcorn.worldnewsportal.ui.feed.NewsFeedViewModel.Companion.extractSourceInitials
+import jp.aipopcorn.worldnewsportal.ui.feed.NewsFeedViewModel.Companion.formatRelativeTime
 import jp.aipopcorn.worldnewsportal.ui.feed.NewsFeedViewModel.Companion.formatTimestamp
 import jp.aipopcorn.worldnewsportal.ui.feed.NewsFeedViewModel.Companion.regionLabelFor
 import jp.aipopcorn.worldnewsportal.ui.feed.NewsFeedViewModel.Companion.toUiModel
@@ -14,11 +15,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.ZoneId
 
 class NewsFeedMapperTest {
 
     private val tokyoZone = ZoneId.of("Asia/Tokyo")
+    private val fixedNow = Instant.parse("2026-11-30T00:00:00.000Z")
 
     @Test
     fun formatTimestamp_convertsIsoUtcToLocalDisplay() {
@@ -27,9 +30,24 @@ class NewsFeedMapperTest {
     }
 
     @Test
-    fun regionLabelFor_mapsKnownAndUnknownRegions() {
+    fun formatRelativeTime_formatsJapaneseRelativeStrings() {
+        assertEquals("たった今", formatRelativeTime("2026-11-29T23:59:30.000Z", fixedNow, tokyoZone))
+        assertEquals("15分前", formatRelativeTime("2026-11-29T23:45:00.000Z", fixedNow, tokyoZone))
+        assertEquals("2時間前", formatRelativeTime("2026-11-29T22:00:00.000Z", fixedNow, tokyoZone))
+        assertEquals("昨日", formatRelativeTime("2026-11-28T20:00:00.000Z", fixedNow, tokyoZone))
+        assertEquals("3日前", formatRelativeTime("2026-11-27T00:00:00.000Z", fixedNow, tokyoZone))
+        assertEquals("11/20", formatRelativeTime("2026-11-20T00:00:00.000Z", fixedNow, tokyoZone))
+    }
+
+    @Test
+    fun regionLabelFor_mapsWebPortalRegionsAndUnknownFallback() {
+        assertEquals("アメリカ", regionLabelFor("us"))
+        assertEquals("EU", regionLabelFor("eu"))
+        assertEquals("中国", regionLabelFor("china"))
         assertEquals("東南アジア", regionLabelFor("sea"))
-        assertEquals("欧州", regionLabelFor("eu"))
+        assertEquals("インド", regionLabelFor("india"))
+        assertEquals("中東", regionLabelFor("mideast"))
+        assertEquals("南米", regionLabelFor("latam"))
         assertEquals("AFRICA", regionLabelFor("africa"))
     }
 
@@ -50,19 +68,28 @@ class NewsFeedMapperTest {
     }
 
     @Test
-    fun buildCategories_includesAllAndOrderedRegionsWithCounts() {
+    fun buildCategories_includesAllAndOrderedWebRegionsWithCounts() {
         val articles = listOf(
             sampleArticle(url = "https://a.example/1", region = "sea"),
             sampleArticle(url = "https://a.example/2", region = "us"),
             sampleArticle(url = "https://a.example/3", region = "sea"),
-        ).map { it.toUiModel(tokyoZone) }
+        ).map { it.toUiModel(tokyoZone, fixedNow) }
 
         val categories = buildCategories(articles)
 
         assertEquals(3, categories.size)
-        assertEquals(NewsCategory(id = null, label = "すべて", count = 3), categories[0])
-        assertEquals(NewsCategory(id = "us", label = "米国", count = 1), categories[1])
-        assertEquals(NewsCategory(id = "sea", label = "東南アジア", count = 2), categories[2])
+        assertEquals(
+            NewsCategory(id = null, label = "すべて", icon = "🌐", englishLabel = "WORLD", count = 3),
+            categories[0],
+        )
+        assertEquals(
+            NewsCategory(id = "us", label = "アメリカ", icon = "🇺🇸", englishLabel = "AMERICA", count = 1),
+            categories[1],
+        )
+        assertEquals(
+            NewsCategory(id = "sea", label = "東南アジア", icon = "🌏", englishLabel = "SOUTHEAST ASIA", count = 2),
+            categories[2],
+        )
     }
 
     @Test
@@ -86,6 +113,7 @@ class NewsFeedMapperTest {
                 userMessage = UserMessage(id = 1L, message = OFFLINE_CACHE_MESSAGE),
             ),
             zoneId = tokyoZone,
+            now = fixedNow,
         )
 
         assertTrue(state is NewsUiState.Success)
@@ -93,6 +121,8 @@ class NewsFeedMapperTest {
         assertEquals(1, success.articles.size)
         assertEquals(OFFLINE_CACHE_MESSAGE, success.userMessage?.message)
         assertEquals("11/27 17:38", success.updatedAtLabel)
+        assertEquals("THE LATEST", success.sectionEyebrow)
+        assertEquals("世界の最新ニュース", success.sectionTitle)
     }
 
     @Test
@@ -111,6 +141,7 @@ class NewsFeedMapperTest {
                 userMessage = UserMessage(id = 1L, message = OFFLINE_CACHE_MESSAGE),
             ),
             zoneId = tokyoZone,
+            now = fixedNow,
         )
 
         assertEquals(NewsUiState.Error("Offline error"), state)
@@ -149,6 +180,7 @@ class NewsFeedMapperTest {
             ),
             sync = NewsFeedViewModel.SyncState(isSyncing = false),
             zoneId = tokyoZone,
+            now = fixedNow,
         )
 
         assertTrue(state is NewsUiState.Success)
@@ -157,7 +189,57 @@ class NewsFeedMapperTest {
         assertEquals(2, success.bookmarkCount)
         assertEquals(1, success.articles.size)
         assertEquals("https://a.example/bm-us", success.articles.first().url)
+        assertEquals("AMERICA", success.sectionEyebrow)
+        assertEquals("アメリカのブックマーク", success.sectionTitle)
         assertEquals(listOf(null, "us", "sea"), success.availableCategories.map { it.id })
+    }
+
+    @Test
+    fun computeUiState_derivesSelectedArticleLiveFromRoomSnapshotForBookmarkSync() {
+        val url = "https://a.example/live-sync"
+        val unsavedArticle = sampleArticle(url = url, region = "sea", title = "同期検証記事", isBookmarked = false)
+        val savedArticle = unsavedArticle.copy(isBookmarked = true)
+
+        val beforeToggle = computeUiState(
+            localSnapshot = NewsFeedViewModel.LocalSnapshot(
+                isLoaded = true,
+                feed = CachedNewsFeed(
+                    updatedAt = "2026-11-30T00:00:00.000Z",
+                    isSample = false,
+                    articles = listOf(unsavedArticle),
+                ),
+                bookmarkedArticles = emptyList(),
+            ),
+            filters = NewsFeedViewModel.FilterState(),
+            sync = NewsFeedViewModel.SyncState(isSyncing = false),
+            selectedArticleId = url,
+            zoneId = tokyoZone,
+            now = fixedNow,
+        ) as NewsUiState.Success
+
+        assertEquals(url, beforeToggle.selectedArticle?.url)
+        assertEquals(false, beforeToggle.selectedArticle?.isBookmarked)
+
+        // Room emits updated bookmark state while sheet remains open with the same selectedArticleId
+        val afterToggle = computeUiState(
+            localSnapshot = NewsFeedViewModel.LocalSnapshot(
+                isLoaded = true,
+                feed = CachedNewsFeed(
+                    updatedAt = "2026-11-30T00:00:00.000Z",
+                    isSample = false,
+                    articles = listOf(savedArticle),
+                ),
+                bookmarkedArticles = listOf(savedArticle),
+            ),
+            filters = NewsFeedViewModel.FilterState(),
+            sync = NewsFeedViewModel.SyncState(isSyncing = false),
+            selectedArticleId = url,
+            zoneId = tokyoZone,
+            now = fixedNow,
+        ) as NewsUiState.Success
+
+        assertEquals(url, afterToggle.selectedArticle?.url)
+        assertEquals(true, afterToggle.selectedArticle?.isBookmarked)
     }
 
     private fun sampleArticle(

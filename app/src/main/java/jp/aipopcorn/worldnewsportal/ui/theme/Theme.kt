@@ -1,28 +1,26 @@
 package jp.aipopcorn.worldnewsportal.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 
 private val LightColorScheme = lightColorScheme(
-    primary = NavyPrimaryLight,
-    onPrimary = OnNavyPrimaryLight,
-    primaryContainer = NavyContainerLight,
-    onPrimaryContainer = OnNavyContainerLight,
-    secondary = SlateSecondaryLight,
-    onSecondary = OnSlateSecondaryLight,
-    secondaryContainer = SlateContainerLight,
-    onSecondaryContainer = OnSlateSecondaryContainerLight,
-    tertiary = CoralTertiaryLight,
-    onTertiary = OnCoralTertiaryLight,
-    tertiaryContainer = CoralContainerLight,
-    onTertiaryContainer = OnCoralTertiaryContainerLight,
+    primary = PrimaryLight,
+    onPrimary = OnPrimaryLight,
+    primaryContainer = PrimaryContainerLight,
+    onPrimaryContainer = OnPrimaryContainerLight,
+    secondary = SecondaryLight,
+    onSecondary = OnSecondaryLight,
+    secondaryContainer = SecondaryContainerLight,
+    onSecondaryContainer = OnSecondaryContainerLight,
+    tertiary = TertiaryLight,
+    onTertiary = OnTertiaryLight,
+    tertiaryContainer = TertiaryContainerLight,
+    onTertiaryContainer = OnTertiaryContainerLight,
     background = SurfaceLight,
     onBackground = OnSurfaceLight,
     surface = SurfaceLight,
@@ -32,22 +30,24 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerLowest = SurfaceContainerLowestLight,
     surfaceContainerLow = SurfaceContainerLowLight,
     surfaceContainer = SurfaceContainerLight,
+    surfaceContainerHigh = SurfaceContainerHighLight,
+    outline = OutlineLight,
     outlineVariant = OutlineVariantLight,
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = NavyPrimaryDark,
-    onPrimary = OnNavyPrimaryDark,
-    primaryContainer = NavyContainerDark,
-    onPrimaryContainer = OnNavyContainerDark,
-    secondary = SlateSecondaryDark,
-    onSecondary = OnSlateSecondaryDark,
-    secondaryContainer = SlateContainerDark,
-    onSecondaryContainer = OnSlateSecondaryContainerDark,
-    tertiary = CoralTertiaryDark,
-    onTertiary = OnCoralTertiaryDark,
-    tertiaryContainer = CoralContainerDark,
-    onTertiaryContainer = OnCoralTertiaryContainerDark,
+    primary = PrimaryDark,
+    onPrimary = OnPrimaryDark,
+    primaryContainer = PrimaryContainerDark,
+    onPrimaryContainer = OnPrimaryContainerDark,
+    secondary = SecondaryDark,
+    onSecondary = OnSecondaryDark,
+    secondaryContainer = SecondaryContainerDark,
+    onSecondaryContainer = OnSecondaryContainerDark,
+    tertiary = TertiaryDark,
+    onTertiary = OnTertiaryDark,
+    tertiaryContainer = TertiaryContainerDark,
+    onTertiaryContainer = OnTertiaryContainerDark,
     background = SurfaceDark,
     onBackground = OnSurfaceDark,
     surface = SurfaceDark,
@@ -57,27 +57,29 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerLowest = SurfaceContainerLowestDark,
     surfaceContainerLow = SurfaceContainerLowDark,
     surfaceContainer = SurfaceContainerDark,
+    surfaceContainerHigh = SurfaceContainerHighDark,
+    outline = OutlineDark,
     outlineVariant = OutlineVariantDark,
 )
 
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/**
+ * Brand-consistent Material 3 theme derived from the World News Portal ("ポップコーン")
+ * web design system. Dynamic Color is intentionally disabled to preserve brand identity.
+ */
 @Composable
 fun WorldNewsPortalTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = WorldNewsTypography,
-        content = content,
-    )
+    CompositionLocalProvider(LocalDarkTheme provides darkTheme) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = WorldNewsTypography,
+            content = content,
+        )
+    }
 }

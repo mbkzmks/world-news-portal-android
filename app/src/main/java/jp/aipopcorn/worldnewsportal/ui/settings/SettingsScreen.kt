@@ -1,7 +1,10 @@
 package jp.aipopcorn.worldnewsportal.ui.settings
 
 import android.content.res.Configuration
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,20 +15,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -40,17 +43,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import jp.aipopcorn.worldnewsportal.ui.theme.AppIcons
+import jp.aipopcorn.worldnewsportal.ui.theme.AppTab
+import jp.aipopcorn.worldnewsportal.ui.theme.PopcornBottomBar
 import jp.aipopcorn.worldnewsportal.ui.theme.WorldNewsPortalTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
-    onNavigateBack: () -> Unit,
+    onTabSelected: (AppTab) -> Unit,
     onClearCacheClick: () -> Unit,
     onDismissConfirmDialog: () -> Unit,
     onConfirmClearCache: () -> Unit,
@@ -61,6 +67,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val snackbarMessage = uiState.snackbarMessage
 
     LaunchedEffect(snackbarMessage?.id) {
@@ -86,29 +93,51 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-                title = {
-                    Text(
-                        text = "設定",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = AppIcons.ArrowBack,
-                            contentDescription = "戻る",
-                        )
-                    }
-                },
-            )
+            Column {
+                TopAppBar(
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    title = {
+                        Column {
+                            Text(
+                                text = "STORAGE & DATA",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                            Text(
+                                text = "設定",
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
+                    },
+                )
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+            }
+        },
+        bottomBar = {
+            Column {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                PopcornBottomBar(
+                    selectedTab = AppTab.SETTINGS,
+                    bookmarkCount = uiState.bookmarkedArticleCount,
+                    onTabSelected = onTabSelected,
+                )
+            }
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
@@ -117,7 +146,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             ImageCacheSection(
@@ -129,7 +158,42 @@ fun SettingsScreen(
                 uiState = uiState,
                 onClearArticlesClick = onClearArticlesClick,
             )
+
+            PortalAboutCard()
         }
+    }
+}
+
+@Composable
+private fun SectionEyebrowTitle(
+    eyebrow: String,
+    title: String,
+) {
+    Column(
+        modifier = Modifier.padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondary),
+            )
+            Text(
+                text = eyebrow,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -139,18 +203,17 @@ private fun ImageCacheSection(
     onClearCacheClick: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "ストレージ・キャッシュ",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp),
+        SectionEyebrowTitle(
+            eyebrow = "IMAGE CACHE",
+            title = "ストレージ・キャッシュ",
         )
 
-        ElevatedCard(
+        OutlinedCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
-            colors = CardDefaults.elevatedCardColors(
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            elevation = CardDefaults.outlinedCardElevation(defaultElevation = 1.dp),
+            colors = CardDefaults.outlinedCardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             ),
         ) {
@@ -173,13 +236,15 @@ private fun ImageCacheSection(
                     Text(
                         text = if (uiState.isLoading) "計測中..." else uiState.cacheSizeText,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary,
                     )
                 }
 
                 LinearProgressIndicator(
                     progress = { uiState.cacheUsageRatio },
+                    color = MaterialTheme.colorScheme.secondary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
@@ -192,7 +257,7 @@ private fun ImageCacheSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 OutlinedButton(
                     onClick = onClearCacheClick,
@@ -230,18 +295,17 @@ private fun ArticleDataSection(
     onClearArticlesClick: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "記事データ管理",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp),
+        SectionEyebrowTitle(
+            eyebrow = "LOCAL DATABASE",
+            title = "記事データ管理",
         )
 
-        ElevatedCard(
+        OutlinedCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
-            colors = CardDefaults.elevatedCardColors(
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            elevation = CardDefaults.outlinedCardElevation(defaultElevation = 1.dp),
+            colors = CardDefaults.outlinedCardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             ),
         ) {
@@ -281,7 +345,7 @@ private fun ArticleDataSection(
                         Icon(
                             imageVector = AppIcons.Bookmark,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
@@ -291,14 +355,14 @@ private fun ArticleDataSection(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
                         Text(
                             text = "${uiState.bookmarkedArticleCount} 件（保護対象）",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
                 }
@@ -309,7 +373,7 @@ private fun ArticleDataSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 OutlinedButton(
                     onClick = onClearArticlesClick,
@@ -336,6 +400,45 @@ private fun ArticleDataSection(
                         Text(text = "未ブックマークの記事キャッシュを削除")
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortalAboutCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "🍿",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "ABOUT POPCORN",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+                Text(
+                    text = "海外ニュースポータル ポップコーン",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "世界7地域のニュースを日本語で。オフラインキャッシュとブックマークに対応しています。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -416,9 +519,9 @@ private fun ClearArticlesConfirmDialog(
     )
 }
 
-@Preview(name = "Settings - Populated (Light)", showBackground = true)
+@Preview(name = "Settings - Light", showBackground = true)
 @Composable
-private fun SettingsScreenWithCachePreview() {
+private fun SettingsScreenLightPreview() {
     WorldNewsPortalTheme(darkTheme = false) {
         SettingsScreen(
             uiState = SettingsUiState(
@@ -433,7 +536,7 @@ private fun SettingsScreenWithCachePreview() {
                 bookmarkedArticleCount = 5,
                 unbookmarkedArticleCount = 118,
             ),
-            onNavigateBack = {},
+            onTabSelected = {},
             onClearCacheClick = {},
             onDismissConfirmDialog = {},
             onConfirmClearCache = {},
@@ -446,27 +549,27 @@ private fun SettingsScreenWithCachePreview() {
 }
 
 @Preview(
-    name = "Settings - Bookmarks Only (Dark)",
+    name = "Settings - Dark",
     showBackground = true,
     uiMode = Configuration.UI_MODE_NIGHT_YES,
 )
 @Composable
-private fun SettingsScreenEmptyCacheDarkPreview() {
+private fun SettingsScreenDarkPreview() {
     WorldNewsPortalTheme(darkTheme = true) {
         SettingsScreen(
             uiState = SettingsUiState(
-                usedBytes = 0L,
+                usedBytes = 25_690_112L,
                 maxBytes = 157_286_400L,
-                cacheSizeText = "0.0 MB / 150.0 MB",
-                cacheUsageRatio = 0f,
+                cacheSizeText = "24.5 MB / 150.0 MB",
+                cacheUsageRatio = 0.163f,
                 isLoading = false,
                 isClearing = false,
                 showConfirmDialog = false,
-                totalArticleCount = 5,
+                totalArticleCount = 123,
                 bookmarkedArticleCount = 5,
-                unbookmarkedArticleCount = 0,
+                unbookmarkedArticleCount = 118,
             ),
-            onNavigateBack = {},
+            onTabSelected = {},
             onClearCacheClick = {},
             onDismissConfirmDialog = {},
             onConfirmClearCache = {},
@@ -478,16 +581,16 @@ private fun SettingsScreenEmptyCacheDarkPreview() {
     }
 }
 
-@Preview(name = "Settings - Clear Articles Dialog", showBackground = true)
+@Preview(name = "Settings - Empty & Dialog", showBackground = true)
 @Composable
 private fun SettingsScreenClearArticlesDialogPreview() {
     WorldNewsPortalTheme(darkTheme = false) {
         SettingsScreen(
             uiState = SettingsUiState(
-                usedBytes = 52_428_800L,
+                usedBytes = 0L,
                 maxBytes = 157_286_400L,
-                cacheSizeText = "50.0 MB / 150.0 MB",
-                cacheUsageRatio = 0.333f,
+                cacheSizeText = "0.0 MB / 150.0 MB",
+                cacheUsageRatio = 0f,
                 isLoading = false,
                 isClearing = false,
                 totalArticleCount = 120,
@@ -495,7 +598,7 @@ private fun SettingsScreenClearArticlesDialogPreview() {
                 unbookmarkedArticleCount = 112,
                 showClearArticlesDialog = true,
             ),
-            onNavigateBack = {},
+            onTabSelected = {},
             onClearCacheClick = {},
             onDismissConfirmDialog = {},
             onConfirmClearCache = {},

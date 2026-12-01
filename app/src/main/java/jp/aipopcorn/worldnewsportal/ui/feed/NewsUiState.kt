@@ -11,6 +11,8 @@ enum class NewsDisplayMode {
 data class NewsCategory(
     val id: String?,
     val label: String,
+    val icon: String,
+    val englishLabel: String,
     val count: Int,
 )
 
@@ -29,7 +31,9 @@ data class NewsArticleUiModel(
     val source: String,
     val regionCode: String,
     val regionLabel: String,
+    val regionIcon: String,
     val publishedAtFormatted: String,
+    val relativeTimeLabel: String,
     val heroImageUrl: String?,
     val faviconUrl: String?,
     val sourceInitials: String,
@@ -45,10 +49,13 @@ sealed interface NewsUiState {
         val totalArticleCountInMode: Int,
         val bookmarkCount: Int,
         val displayMode: NewsDisplayMode,
+        val sectionEyebrow: String,
+        val sectionTitle: String,
         val availableCategories: List<NewsCategory>,
         val selectedCategoryId: String?,
         val searchQuery: String,
         val updatedAtLabel: String,
+        val selectedArticle: NewsArticleUiModel? = null,
         val isRefreshing: Boolean = false,
         val userMessage: UserMessage? = null,
     ) : NewsUiState
