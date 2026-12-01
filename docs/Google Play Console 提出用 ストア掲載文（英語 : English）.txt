@@ -1,0 +1,22 @@
+World News Portal is a clean, lightweight news reader designed to help you scan global headlines by region quickly and effortlessly.
+
+Built on the concept of the World News Portal web edition (worldnewsportal.aipopcorn.jp), this native Android app delivers smooth navigation, instant article previews, and reliable offline reading.
+
+Key Features:
+
+1. Global Coverage Organized by Region
+Switch seamlessly between major regions—including North America, Europe, China, Southeast Asia, India, the Middle East, and South America—using intuitive region tabs.
+
+2. Quick-Read Article Preview Sheet
+Tap any news card to open a clean reader sheet without losing your scroll position. View the thumbnail, headline, and summary right inside the app, and open the original source article in one tap whenever you want to dive deeper.
+
+3. Bookmarks & Offline-First Caching
+- Save important stories to your Bookmarks list with a single tap. Bookmarked articles remain protected even when feeds refresh.
+- Articles and thumbnail images are automatically cached locally on your device, allowing you to read cached headlines and saved stories even while commuting or offline.
+
+4. Instant Search & Storage Control
+- Filter headlines and bookmarks instantly with keyword search.
+- Monitor image cache usage and clear cached images or unbookmarked articles anytime from the Settings screen.
+
+5. No Account Required & Privacy-First
+No sign-up or login needed—start reading right away. Fully supports both Light and Dark themes.
