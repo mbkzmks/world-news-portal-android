@@ -143,6 +143,7 @@ flowchart TB
 │   └── release-aab.yml                         # タグトリガー署名済みリリース AAB 自動ビルド＆Draft Release 作成
 ├── AGENTS.md                                   # 開発ルール・制約指示書
 ├── docs/
+│   ├── RELEASE_GUIDE.md                        # リリース運用ガイド（鍵作成・Secrets・タグ公開・実機検証）
 │   └── SPECIFICATION.md                        # 本アプリケーション仕様書
 ├── scripts/
 │   ├── hooks/
@@ -516,8 +517,10 @@ flowchart LR
 | 権限 (`permissions`) | `contents: write`（GitHub Releases の自動作成およびアセット添付用） |
 | ランナー & セットアップ | `ubuntu-latest` / `actions/checkout@v4` / `actions/setup-java@v4`（`temurin`, Java `21`）/ `gradle/actions/setup-gradle@v4` / `chmod +x gradlew` |
 | 品質ゲート & ビルド | 1. `./gradlew testDebugUnitTest --stacktrace`（全単体テスト通過を必須条件とする）<br>2. GitHub Secrets（`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`）から一時 `release-keystore.jks` と `keystore.properties` を復元（`chmod 600`）<br>3. `./gradlew bundleRelease --stacktrace`（R8・リソース圧縮・署名済み AAB 生成） |
-| 成果物保存 & Release | - **Artifacts (`actions/upload-artifact@v4`):** `release-aab-${{ github.ref_name }}` として `app-release.aab` と `mapping.txt` を保存<br>- **GitHub Releases (`softprops/action-gh-release@v2`):** タグプッシュ時（`startsWith(github.ref, 'refs/tags/')`）に `draft: true`・`generate_release_notes: true` で Draft Release を自動作成し、`world-news-portal-<tag>.aab` と `mapping-<tag>.txt` を添付 |
+| 成果物保存 & Release | - **Artifacts (`actions/upload-artifact@v4`):** `release-aab-${{ github.ref_name }}` として `app-release.aab` と `mapping.txt` を保存（ログイン済みの管理者・コラボレーターのみ取得可能）<br>- **GitHub Releases (`softprops/action-gh-release@v2`):** タグプッシュ時（`startsWith(github.ref, 'refs/tags/')`）に `tag_name: ${{ github.ref_name }}`・`draft: true`（下書き保存）・`generate_release_notes: true` で Draft Release を自動作成・更新し、`world-news-portal-<tag>.aab` と `mapping-<tag>.txt` を添付。Public リポジトリでも一般ユーザーへ即座に公開されず、管理者のみダウンロード可能（公開は手動で「Publish release」を実行） |
 | セキュリティクリーンアップ | 成否にかかわらず `if: always()` ステップで `rm -f release-keystore.jks keystore.properties` を実行し、ランナー上から秘密鍵と設定ファイルを確実に削除 |
+
+> **詳細なリリース運用手順:** アップロード鍵（`release.jks`）生成、Base64 変換、GitHub Secrets 登録、タグプッシュ（`refs/tags/v*.*.*`）、および Google Play Console / `bundletool` による実機検証手順については [docs/RELEASE_GUIDE.md](./RELEASE_GUIDE.md) を参照してください。
 
 ### 6.3 ドキュメント同期ガード（Git `pre-commit` フック）
 
