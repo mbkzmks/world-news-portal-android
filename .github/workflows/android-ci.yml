@@ -57,3 +57,58 @@ jobs:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  doc-sync-check:
+    name: Specification Sync Check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check docs/SPECIFICATION.md sync
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED_FILES="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+
+          HAS_TARGET_CODE_CHANGE=false
+          HAS_SPEC_CHANGE=false
+          TARGET_FILES=""
+
+          while IFS= read -r file; do
+            [ -z "${file}" ] && continue
+            case "${file}" in
+              app/src/main/*.kt|libs.versions.toml|*/libs.versions.toml)
+                HAS_TARGET_CODE_CHANGE=true
+                TARGET_FILES="${TARGET_FILES}- \`${file}\`\n"
+                ;;
+              docs/SPECIFICATION.md)
+                HAS_SPEC_CHANGE=true
+                ;;
+            esac
+          done <<< "${CHANGED_FILES}"
+
+          if [ "${HAS_TARGET_CODE_CHANGE}" = true ] && [ "${HAS_SPEC_CHANGE}" = false ]; then
+            echo "::warning title=仕様書同期チェック::仕様書 docs/SPECIFICATION.md の更新が必要か確認してください"
+            {
+              echo "### ⚠️ 仕様書同期チェック"
+              echo ""
+              echo "仕様書 \`docs/SPECIFICATION.md\` の更新が必要か確認してください。"
+              echo ""
+              echo "以下のファイルに変更がありますが、\`docs/SPECIFICATION.md\` は変更差分に含まれていません（仕様変更がない場合は対応不要です）："
+              echo ""
+              printf '%b' "${TARGET_FILES}"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          else
+            {
+              echo "### ✅ 仕様書同期チェック"
+              echo ""
+              echo "問題ありません（コード変更に対する \`docs/SPECIFICATION.md\` の更新を確認、または対象外の変更のみです）。"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
